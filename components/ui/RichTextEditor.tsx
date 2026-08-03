@@ -17,12 +17,23 @@ interface RichTextEditorProps {
     editorClassName?: string;
 }
 
+type LinkFollowType = 'dofollow' | 'nofollow';
+
 function getActiveBlockStyle(editor: Editor | null) {
     if (!editor) return 'paragraph';
     if (editor.isActive('heading', { level: 1 })) return 'h1';
     if (editor.isActive('heading', { level: 2 })) return 'h2';
     if (editor.isActive('heading', { level: 3 })) return 'h3';
     return 'paragraph';
+}
+
+function getLinkFollowType(rel?: string | null): LinkFollowType {
+    if (!rel) return 'dofollow';
+    return rel.split(/\s+/).includes('nofollow') ? 'nofollow' : 'dofollow';
+}
+
+function buildLinkRel(followType: LinkFollowType): string {
+    return followType === 'nofollow' ? 'nofollow noopener noreferrer' : 'noopener noreferrer';
 }
 
 function ToolbarButton({
@@ -69,6 +80,7 @@ export function RichTextEditor({
     const [, forceRender] = useReducer((count) => count + 1, 0);
     const [showLinkControls, setShowLinkControls] = useState(false);
     const [linkUrl, setLinkUrl] = useState('');
+    const [linkFollowType, setLinkFollowType] = useState<LinkFollowType>('dofollow');
     const [linkError, setLinkError] = useState('');
     const linkInputId = useId();
     const valueRef = useRef(value);
@@ -148,7 +160,9 @@ export function RichTextEditor({
 
     const openLinkControls = () => {
         if (!editor || disabled || !canEditLink) return;
-        setLinkUrl(editor.getAttributes('link').href || '');
+        const linkAttributes = editor.getAttributes('link');
+        setLinkUrl(linkAttributes.href || '');
+        setLinkFollowType(getLinkFollowType(linkAttributes.rel));
         setLinkError('');
         setShowLinkControls(true);
     };
@@ -161,7 +175,7 @@ export function RichTextEditor({
             .chain()
             .focus()
             .extendMarkRange('link')
-            .setLink({ href, target: '_blank', rel: 'noopener noreferrer' })
+            .setLink({ href, target: '_blank', rel: buildLinkRel(linkFollowType) })
             .run();
         if (!applied) {
             setLinkError('Enter a valid and safe link URL.');
@@ -175,6 +189,7 @@ export function RichTextEditor({
         if (!editor || disabled) return;
         editor.chain().focus().extendMarkRange('link').unsetLink().run();
         setLinkUrl('');
+        setLinkFollowType('dofollow');
         setShowLinkControls(false);
     };
 
@@ -299,6 +314,15 @@ export function RichTextEditor({
                             autoFocus
                             className="h-9 min-w-64 flex-1 rounded-[var(--radius-sm)] border border-[var(--border-subtle)] bg-[var(--bg-base)] px-3 text-sm text-[var(--text-primary)] focus:outline-none focus:ring-2 focus:ring-[var(--ring)]"
                         />
+                        <select
+                            value={linkFollowType}
+                            onChange={(event) => setLinkFollowType(event.target.value as LinkFollowType)}
+                            aria-label="Link follow type"
+                            className="h-9 rounded-[var(--radius-sm)] border border-[var(--border-subtle)] bg-[var(--bg-base)] px-3 text-sm font-medium text-[var(--text-primary)] focus:outline-none focus:ring-2 focus:ring-[var(--ring)]"
+                        >
+                            <option value="dofollow">DoFollow</option>
+                            <option value="nofollow">NoFollow</option>
+                        </select>
                         <ToolbarButton label="Apply link" disabled={!linkUrl.trim()} onClick={applyLink}>
                             Apply
                         </ToolbarButton>
