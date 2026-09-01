@@ -69,7 +69,7 @@ export type InstallationLocation = z.infer<typeof InstallationLocationSchema>;
 
 // Country Pricing Schema
 export const CountryCodeSchema = z.string().trim().min(2).max(8).transform((value) => value.toUpperCase());
-export const CountryDefaultCurrencySchema = z.enum(['AED', 'USD', 'SAR', 'QAR', 'KWD', 'BHD', 'OMR']);
+export const CountryDefaultCurrencySchema = z.enum(['AED', 'USD', 'INR', 'SAR', 'QAR', 'KWD', 'BHD', 'OMR']);
 
 export const CountryPricingSchema = z.object({
     id: z.string().min(1),

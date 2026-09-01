@@ -2,6 +2,7 @@ import type { Metadata } from 'next';
 import Image from 'next/image';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
+import { ErrorToastHandler, type ToastErrorPayload } from '@/components/ErrorToastHandler';
 import type { Blog } from '@/lib/blog/model/blog.model';
 import {
     getCachedPublishedBlogBySlug,
@@ -18,6 +19,52 @@ interface BlogDetailPageProps {
 export async function generateStaticParams() {
     const slugs = await getCachedPublishedBlogSlugs();
     return slugs.map((slug) => ({ slug }));
+}
+
+function createErrorPayload(error: unknown, override?: Partial<ToastErrorPayload>): ToastErrorPayload {
+    if (error instanceof AppError) {
+        return {
+            message: error.details?.message || error.message || error.code,
+            status: error.status,
+            body: {
+                code: error.code,
+                details: error.details,
+            },
+            method: 'GET',
+            ...override,
+        };
+    }
+
+    if (error instanceof Error) {
+        return {
+            message: error.message,
+            body: { stack: error.stack },
+            method: 'GET',
+            ...override,
+        };
+    }
+
+    return {
+        message: 'An unknown error occurred while loading blog',
+        body: { error },
+        method: 'GET',
+        ...override,
+    };
+}
+
+async function fetchBlog(slug: string): Promise<{ blog: Blog | null; error: ToastErrorPayload | null }> {
+    try {
+        const blog = await getCachedPublishedBlogBySlug(slug);
+        return { blog, error: null };
+    } catch (error) {
+        return {
+            blog: null,
+            error: createErrorPayload(error, {
+                message: error instanceof Error ? error.message : 'Failed to load blog',
+                url: `service:blog:getCachedPublishedBlogBySlug:${encodeURIComponent(slug)}`,
+            }),
+        };
+    }
 }
 
 function formatDate(value?: string) {
@@ -78,22 +125,61 @@ export async function generateMetadata({ params }: BlogDetailPageProps): Promise
     }
 }
 
-export default async function BlogDetailPage({ params }: BlogDetailPageProps) {
-    const { slug } = await params;
-
-    return <CachedBlogPage slug={slug} />;
+function BlogErrorState({ error }: { error: ToastErrorPayload }) {
+    return (
+        <div className="min-h-screen bg-[var(--storefront-bg)] pt-24 md:pt-34 pb-16">
+            <ErrorToastHandler error={error} />
+            <section className="container mx-auto max-w-6xl px-4">
+                <h1 className="text-3xl font-bold text-[var(--storefront-text-primary)]">Unable to load blog</h1>
+                <p className="mt-3 text-[var(--storefront-text-secondary)]">
+                    Something went wrong while loading this blog post. Please try again shortly.
+                </p>
+            </section>
+        </div>
+    );
 }
 
-async function CachedBlogPage({ slug }: { slug: string }) {
-    let blog: Blog | null = null;
+function BlogNotFoundState() {
+    return (
+        <div className="min-h-screen bg-[var(--storefront-bg)] pt-24 md:pt-34 pb-16">
+            <section className="container mx-auto max-w-6xl px-4">
+                <h1 className="text-3xl font-bold text-[var(--storefront-text-primary)]">Blog not found</h1>
+                <p className="mt-3 text-[var(--storefront-text-secondary)]">
+                    We could not find this blog post. It may have been removed or the link is incorrect.
+                </p>
+            </section>
+        </div>
+    );
+}
 
-    try {
-        blog = await getCachedPublishedBlogBySlug(slug);
-    } catch (error) {
-        if (error instanceof AppError && error.status === 404) {
-            notFound();
-        }
-        throw error;
+export default async function BlogDetailPage({ params }: BlogDetailPageProps) {
+    const { slug } = await params;
+    const initialResult = await fetchBlog(slug);
+
+    if (initialResult.error?.status === 404) {
+        notFound();
+    }
+
+    return <CachedBlogPage slug={slug} initialResult={initialResult} />;
+}
+
+async function CachedBlogPage({
+    slug,
+    initialResult,
+}: {
+    slug: string;
+    initialResult?: Awaited<ReturnType<typeof fetchBlog>>;
+}) {
+    'use cache';
+
+    const { blog, error } = initialResult ?? await fetchBlog(slug);
+
+    if (error) {
+        return <BlogErrorState error={error} />;
+    }
+
+    if (!blog) {
+        return <BlogNotFoundState />;
     }
 
     const publishedDate = formatDate(blog.publishedAt || blog.createdAt);
