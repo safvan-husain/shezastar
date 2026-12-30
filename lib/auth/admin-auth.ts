@@ -22,6 +22,7 @@ const SESSION_DURATION_MILLISECONDS = SESSION_DURATION_SECONDS * 1000;
 interface AuthPayload {
     adminId: string;
     expires: number;
+    sessionVersion: number;
 }
 
 type AdminAuthOptions = {
@@ -52,9 +53,9 @@ export async function getAdminByEmail(email: string): Promise<AdminDocument | nu
     return collection.findOne({ email: normalizedEmail });
 }
 
-export function createAdminSessionToken(adminId: string) {
+export function createAdminSessionToken(admin: AdminDocument) {
     const expires = Date.now() + SESSION_DURATION_MILLISECONDS;
-    const payload = `${adminId}:${expires}`;
+    const payload = `${admin._id}:${expires}:${admin.sessionVersion ?? 0}`;
     const signature = signPayload(payload);
     return Buffer.from(`${payload}:${signature}`).toString('base64');
 }
@@ -71,7 +72,13 @@ export function parseAdminSessionToken(token?: string): AuthPayload | null {
         return null;
     }
 
-    const [adminId, expiresRaw, signature] = decoded.split(':');
+    // Legacy cookies have no version and remain valid until the first reset.
+    const parts = decoded.split(':');
+    if (parts.length !== 3 && parts.length !== 4) return null;
+    const [adminId, expiresRaw] = parts;
+    const signature = parts.pop();
+    const sessionVersion = parts.length === 3 ? Number(parts[2]) : 0;
+    if (!Number.isSafeInteger(sessionVersion) || sessionVersion < 0) return null;
     if (!adminId || !expiresRaw || !signature) {
         return null;
     }
@@ -81,7 +88,7 @@ export function parseAdminSessionToken(token?: string): AuthPayload | null {
         return null;
     }
 
-    const payload = `${adminId}:${expires}`;
+    const payload = parts.join(':');
     const expectedSignature = signPayload(payload);
 
     try {
@@ -97,12 +104,12 @@ export function parseAdminSessionToken(token?: string): AuthPayload | null {
         return null;
     }
 
-    return { adminId, expires };
+    return { adminId, expires, sessionVersion };
 }
 
-export async function setAdminSessionCookie(adminId: string) {
-    const sessionValue = createAdminSessionToken(adminId);
-    let cookie = await cookies();
+export async function setAdminSessionCookie(admin: AdminDocument) {
+    const sessionValue = createAdminSessionToken(admin);
+    const cookie = await cookies();
     cookie.set({
         name: ADMIN_COOKIE_NAME,
         value: sessionValue,
@@ -115,7 +122,7 @@ export async function setAdminSessionCookie(adminId: string) {
 }
 
 export async function revokeAdminSessionCookie() {
-    let cookie = await cookies();
+    const cookie = await cookies();
     cookie.set({
         name: ADMIN_COOKIE_NAME,
         value: '',
@@ -149,7 +156,8 @@ export async function getAuthenticatedAdmin(): Promise<AdminDocument | null> {
         return null;
     }
 
-    return getAdminDocumentById(session.adminId);
+    const admin = await getAdminDocumentById(session.adminId);
+    return admin && (admin.sessionVersion ?? 0) === session.sessionVersion ? admin : null;
 }
 
 export async function requireAdminApiAuth(options?: AdminAuthOptions): Promise<AdminDocument> {

@@ -33,6 +33,6 @@ export async function adminLogin(_initialState: unknown, formData: FormData) {
         return { error: 'Invalid email or password.' };
     }
 
-    await setAdminSessionCookie(admin._id.toString());
+    await setAdminSessionCookie(admin);
     redirect(getDefaultManagePathForRole(getAdminRole(admin)));
 }

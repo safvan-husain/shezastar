@@ -1,6 +1,9 @@
 import Link from 'next/link';
+import { getAdminRole, requireAdminAuth } from '@/lib/auth/admin-auth';
 
-export default function SettingsPage() {
+export default async function SettingsPage() {
+    const admin = await requireAdminAuth();
+    const isSuperAdmin = getAdminRole(admin) === 'super_admin';
     return (
         <div className="container mx-auto px-4 py-8">
             <h1 className="text-3xl font-bold mb-8">Settings</h1>
@@ -59,6 +62,15 @@ export default function SettingsPage() {
                         Manage static page title, meta description, and OG images.
                     </p>
                 </Link>
+                {isSuperAdmin && (
+                    <Link
+                        href="/manage/settings/admins"
+                        className="block p-6 bg-[var(--bg-elevated)] rounded-lg shadow-md hover:shadow-lg transition-shadow border border-[var(--border-subtle)]"
+                    >
+                        <h2 className="text-xl font-semibold mb-2">Admin passwords</h2>
+                        <p className="text-[var(--text-secondary)]">Change passwords for other admin accounts.</p>
+                    </Link>
+                )}
             </div>
         </div>
     );

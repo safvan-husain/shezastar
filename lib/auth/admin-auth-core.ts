@@ -10,6 +10,7 @@ export interface AdminDocument {
     role: AdminRole;
     passwordHash: string;
     salt: string;
+    sessionVersion?: number;
     createdAt: Date;
     updatedAt: Date;
 }
